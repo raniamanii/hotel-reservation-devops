@@ -1,0 +1,186 @@
+apiVersion: v1
+kind: Namespace
+metadata: { name: hotel }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: hotel-config, namespace: hotel }
+data:
+  KAFKA_BROKERS: kafka:29092
+  HOTELS_ADDR: ms-hotels:50051
+  RESERVATIONS_ADDR: ms-reservations:50052
+  NOTIFICATIONS_ADDR: ms-notifications:50053
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: zookeeper, namespace: hotel }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: zookeeper } }
+  template:
+    metadata: { labels: { app: zookeeper } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: zookeeper
+          image: confluentinc/cp-zookeeper:7.4.0
+          env:
+            - { name: ZOOKEEPER_CLIENT_PORT, value: "2181" }
+            - { name: ZOOKEEPER_TICK_TIME, value: "2000" }
+          readinessProbe: { tcpSocket: { port: 2181 }, initialDelaySeconds: 10 }
+          livenessProbe: { tcpSocket: { port: 2181 }, initialDelaySeconds: 60 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: zookeeper, namespace: hotel }
+spec:
+  selector: { app: zookeeper }
+  ports:
+    - { name: p2181, port: 2181, targetPort: 2181 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: kafka, namespace: hotel }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: kafka } }
+  template:
+    metadata: { labels: { app: kafka } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: kafka
+          image: confluentinc/cp-kafka:7.4.0
+          env:
+            - { name: KAFKA_BROKER_ID, value: "1" }
+            - { name: KAFKA_ZOOKEEPER_CONNECT, value: "zookeeper:2181" }
+            - { name: KAFKA_LISTENERS, value: "INTERNAL://0.0.0.0:29092" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: "INTERNAL://kafka:29092" }
+            - { name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "INTERNAL:PLAINTEXT" }
+            - { name: KAFKA_INTER_BROKER_LISTENER_NAME, value: "INTERNAL" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "true" }
+            - { name: KAFKA_HEAP_OPTS, value: "-Xms256m -Xmx512m" }
+          readinessProbe: { tcpSocket: { port: 29092 }, initialDelaySeconds: 30, periodSeconds: 10 }
+          livenessProbe: { tcpSocket: { port: 29092 }, initialDelaySeconds: 120, periodSeconds: 20 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kafka, namespace: hotel }
+spec:
+  selector: { app: kafka }
+  ports:
+    - { name: p29092, port: 29092, targetPort: 29092 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ms-hotels, namespace: hotel }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ms-hotels } }
+  template:
+    metadata: { labels: { app: ms-hotels } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: ms-hotels
+          image: REGISTRY/hotel/ms-hotels:TAG
+          envFrom: [ { configMapRef: { name: hotel-config } } ]
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 384Mi }
+          readinessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 60, periodSeconds: 20 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ms-hotels, namespace: hotel }
+spec:
+  selector: { app: ms-hotels }
+  ports:
+    - { name: p50051, port: 50051, targetPort: 50051 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ms-reservations, namespace: hotel }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ms-reservations } }
+  template:
+    metadata: { labels: { app: ms-reservations } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: ms-reservations
+          image: REGISTRY/hotel/ms-reservations:TAG
+          envFrom: [ { configMapRef: { name: hotel-config } } ]
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 384Mi }
+          readinessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 60, periodSeconds: 20 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ms-reservations, namespace: hotel }
+spec:
+  selector: { app: ms-reservations }
+  ports:
+    - { name: p50052, port: 50052, targetPort: 50052 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ms-notifications, namespace: hotel }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ms-notifications } }
+  template:
+    metadata: { labels: { app: ms-notifications } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: ms-notifications
+          image: REGISTRY/hotel/ms-notifications:TAG
+          envFrom: [ { configMapRef: { name: hotel-config } } ]
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 384Mi }
+          readinessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 60, periodSeconds: 20 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ms-notifications, namespace: hotel }
+spec:
+  selector: { app: ms-notifications }
+  ports:
+    - { name: p50053, port: 50053, targetPort: 50053 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api-gateway, namespace: hotel }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: api-gateway } }
+  template:
+    metadata: { labels: { app: api-gateway } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: api-gateway
+          image: REGISTRY/hotel/api-gateway:TAG
+          envFrom: [ { configMapRef: { name: hotel-config } } ]
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 384Mi }
+          readinessProbe: { httpGet: { path: /health, port: 3000 }, initialDelaySeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 3000 }, initialDelaySeconds: 60, periodSeconds: 20 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: api-gateway, namespace: hotel }
+spec:
+  type: LoadBalancer
+  selector: { app: api-gateway }
+  ports:
+    - { name: p3000, port: 80, targetPort: 3000 }
