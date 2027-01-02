@@ -1,0 +1,34 @@
+# Renseignes par deploy-helm.ps1 (--set image.registry=... --set image.tag=...)
+image:
+  registry: ""
+  tag: ""
+
+config:
+  KAFKA_BROKERS: kafka:29092
+  HOTELS_ADDR: ms-hotels:50051
+  RESERVATIONS_ADDR: ms-reservations:50052
+  NOTIFICATIONS_ADDR: ms-notifications:50053
+
+resources:
+  requests: { cpu: 50m, memory: 96Mi }
+  limits: { memory: 384Mi }
+
+services:
+  ms-hotels: { replicas: 1, port: 50051, targetPort: 50051, healthPort: 8080 }
+  ms-reservations: { replicas: 1, port: 50052, targetPort: 50052, healthPort: 8080 }
+  ms-notifications: { replicas: 1, port: 50053, targetPort: 50053, healthPort: 8080 }
+  api-gateway: { replicas: 1, port: 80, targetPort: 3000, healthPort: 3000, type: LoadBalancer }
+
+kafka:
+  image: confluentinc/cp-kafka:7.4.0
+  heap: "-Xms256m -Xmx512m"
+
+zookeeper:
+  image: confluentinc/cp-zookeeper:7.4.0
+
+# Seule l'api-gateway est mise a l'echelle : les autres services ont une base locale
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 4
+  cpu: 70
